@@ -113,6 +113,7 @@ static void apply(struct tracked *t, const struct event *ev)
 {
     switch (ev->type) {
     case EV_PORT_SCAN:
+    case EV_SLOW_SCAN:
         t->scanned = true;
         break;
     case EV_SYN_FLOOD:

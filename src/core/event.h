@@ -20,6 +20,7 @@ typedef enum {
     EV_COMMAND,
     EV_DOWNLOAD_ATTEMPT,
     EV_DISCONNECT,
+    EV_SLOW_SCAN,
     EV_TYPE_COUNT
 } event_type_t;
 

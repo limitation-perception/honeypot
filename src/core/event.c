@@ -13,6 +13,7 @@ static const char *const type_names[] = {
     [EV_COMMAND]          = "COMMAND",
     [EV_DOWNLOAD_ATTEMPT] = "DOWNLOAD_ATTEMPT",
     [EV_DISCONNECT]       = "DISCONNECT",
+    [EV_SLOW_SCAN]        = "SLOW_SCAN",
 };
 
 _Static_assert(sizeof type_names / sizeof type_names[0] == EV_TYPE_COUNT,
