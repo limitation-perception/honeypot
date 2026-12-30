@@ -27,6 +27,9 @@ static const struct ids_thresholds DEFAULTS = {
     .portscan_window_sec = 3,
     .synflood_syns = 100,
     .synflood_window_sec = 1,
+    .slowscan_ports = 20,
+    .slowscan_window_sec = 300,
+    .max_tracked = 256,
 };
 
 static int count_type(event_type_t type)

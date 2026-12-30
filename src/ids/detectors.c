@@ -7,7 +7,6 @@
 
 #define US_PER_SEC 1000000LL
 
-#define MAX_TRACKED 256
 
 struct probe {
     uint16_t port;
@@ -60,9 +59,10 @@ struct detectors {
     int64_t flood_window_us;
     ids_sink_fn sink;
     void *ctx;
-    struct scan_tracker scans[MAX_TRACKED];
-    struct flood_tracker floods[MAX_TRACKED];
-    struct arp_entry arps[MAX_TRACKED];
+    int max_tracked;
+    struct scan_tracker  *scans;
+    struct flood_tracker *floods;
+    struct arp_entry     *arps;
 };
 
 struct detectors *detectors_create(const struct ids_thresholds *th,
@@ -71,7 +71,9 @@ struct detectors *detectors_create(const struct ids_thresholds *th,
     if (th == NULL || sink == NULL)
         return NULL;
     if (th->portscan_ports <= 0 || th->portscan_window_sec <= 0 ||
-        th->synflood_syns <= 0 || th->synflood_window_sec <= 0)
+        th->synflood_syns <= 0 || th->synflood_window_sec <= 0 ||
+        th->slowscan_ports <= 0 || th->slowscan_window_sec <= 0 ||
+        th->max_tracked <= 0)
         return NULL;
 
     struct detectors *d = calloc(1, sizeof *d);
@@ -83,6 +85,14 @@ struct detectors *detectors_create(const struct ids_thresholds *th,
     d->flood_window_us = th->synflood_window_sec * US_PER_SEC;
     d->sink = sink;
     d->ctx = ctx;
+    d->max_tracked = th->max_tracked;
+    d->scans  = calloc((size_t)d->max_tracked, sizeof *d->scans);
+    d->floods = calloc((size_t)d->max_tracked, sizeof *d->floods);
+    d->arps   = calloc((size_t)d->max_tracked, sizeof *d->arps);
+    if (d->scans == NULL || d->floods == NULL || d->arps == NULL) {
+        detectors_destroy(d);
+        return NULL;
+    }
     return d;
 }
 
@@ -90,8 +100,12 @@ void detectors_destroy(struct detectors *d)
 {
     if (d == NULL)
         return;
-    for (int i = 0; i < MAX_TRACKED; i++)
-        free(d->scans[i].probes);
+    if (d->scans != NULL)
+        for (int i = 0; i < d->max_tracked; i++)
+            free(d->scans[i].probes);
+    free(d->scans);
+    free(d->floods);
+    free(d->arps);
     free(d);
 }
 
@@ -99,7 +113,7 @@ static struct scan_tracker *find_scan_tracker(struct detectors *d, uint32_t ip, 
 {
     struct scan_tracker *victim = &d->scans[0];
 
-    for (int i = 0; i < MAX_TRACKED; i++) {
+    for (int i = 0; i < d->max_tracked; i++) {
         struct scan_tracker *t = &d->scans[i];
         if (t->used && t->ip == ip)
             return t;
@@ -206,7 +220,7 @@ static struct flood_tracker *find_flood_tracker(struct detectors *d, uint32_t ip
 {
     struct flood_tracker *victim = &d->floods[0];
 
-    for (int i = 0; i < MAX_TRACKED; i++) {
+    for (int i = 0; i < d->max_tracked; i++) {
         struct flood_tracker *t = &d->floods[i];
         if (t->used && t->ip == ip && t->port == port)
             return t;
@@ -298,7 +312,7 @@ static struct arp_entry *find_arp_entry(struct detectors *d, uint32_t ip, bool *
 {
     struct arp_entry *victim = &d->arps[0];
 
-    for (int i = 0; i < MAX_TRACKED; i++) {
+    for (int i = 0; i < d->max_tracked; i++) {
         struct arp_entry *e = &d->arps[i];
         if (e->used && e->ip == ip) {
             *is_new = false;
@@ -322,7 +336,7 @@ static struct arp_entry *find_arp_entry(struct detectors *d, uint32_t ip, bool *
 static bool find_ip_by_mac(const struct detectors *d, const uint8_t mac[MAC_LEN],
                            uint32_t except_ip, uint32_t *out)
 {
-    for (int i = 0; i < MAX_TRACKED; i++) {
+    for (int i = 0; i < d->max_tracked; i++) {
         const struct arp_entry *e = &d->arps[i];
         if (e->used && e->ip != except_ip && memcmp(e->mac, mac, MAC_LEN) == 0) {
             *out = e->ip;

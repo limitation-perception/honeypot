@@ -11,6 +11,9 @@ struct ids_thresholds {
     int portscan_window_sec;
     int synflood_syns;
     int synflood_window_sec;
+    int slowscan_ports;
+    int slowscan_window_sec;
+    int max_tracked;
 };
 
 typedef void (*ids_sink_fn)(const struct event *ev, void *ctx);

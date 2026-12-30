@@ -21,6 +21,9 @@ static const struct ids_thresholds DEFAULTS = {
     .portscan_window_sec = 3,
     .synflood_syns = 100,
     .synflood_window_sec = 1,
+    .slowscan_ports = 20,
+    .slowscan_window_sec = 300,
+    .max_tracked = 256,
 };
 
 static struct detectors *d;
@@ -100,6 +103,14 @@ static void test_create_rejects_bad_input(void)
 
     th = DEFAULTS;
     th.synflood_window_sec = -1;
+    TEST_ASSERT_NULL(detectors_create(&th, collect, NULL));
+    
+    th = DEFAULTS;
+    th.max_tracked = 0;
+    TEST_ASSERT_NULL(detectors_create(&th, collect, NULL));
+
+    th = DEFAULTS;
+    th.slowscan_window_sec = 0;
     TEST_ASSERT_NULL(detectors_create(&th, collect, NULL));
 
     TEST_ASSERT_NULL(detectors_create(NULL, collect, NULL));
