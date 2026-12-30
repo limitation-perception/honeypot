@@ -79,6 +79,7 @@ static void test_thresholds_are_used(void)
 {
     struct ids_thresholds th = DEFAULTS;
     th.portscan_ports = 300;
+    th.slowscan_ports = 300;
 
     struct capture_stats st;
     TEST_ASSERT_EQUAL_INT(0, capture_read_file("samples/portscan.pcap", &th,
