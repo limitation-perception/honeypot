@@ -16,6 +16,10 @@ struct config {
     int  ids_synflood_syns;
     int  ids_synflood_window_sec;
 
+    int  ids_slowscan_ports;
+    int  ids_slowscan_window_sec;
+    int  ids_max_tracked;
+
     int  core_queue_capacity;
     int  core_incident_timeout_sec;
     char storage_db_path[CFG_STR_LEN];

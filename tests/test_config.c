@@ -22,6 +22,9 @@ static void test_valid_file(void)
     TEST_ASSERT_EQUAL_INT(5, cfg.ids_portscan_window_sec);
     TEST_ASSERT_EQUAL_INT(500, cfg.ids_synflood_syns);
     TEST_ASSERT_EQUAL_INT(2, cfg.ids_synflood_window_sec);
+    TEST_ASSERT_EQUAL_INT(30, cfg.ids_slowscan_ports);
+    TEST_ASSERT_EQUAL_INT(600, cfg.ids_slowscan_window_sec);
+    TEST_ASSERT_EQUAL_INT(1024, cfg.ids_max_tracked);
     TEST_ASSERT_EQUAL_INT(64, cfg.core_queue_capacity);
     TEST_ASSERT_EQUAL_INT(600, cfg.core_incident_timeout_sec);
     TEST_ASSERT_EQUAL_STRING("test.db", cfg.storage_db_path);
