@@ -7,7 +7,6 @@
 
 #define US_PER_SEC 1000000LL
 
-#define MAX_TRACKED 256
 
 struct probe {
     uint16_t port;
@@ -19,6 +18,7 @@ struct scan_tracker {
     uint32_t      ip;
     int64_t       last_us;
     bool          alerted;
+    bool          slow_alerted;
     uint32_t      last_dst;
     int           nprobes;
     struct probe *probes;
@@ -57,12 +57,14 @@ struct arp_entry {
 struct detectors {
     struct ids_thresholds th;
     int64_t scan_window_us;
+    int64_t slow_window_us;
     int64_t flood_window_us;
     ids_sink_fn sink;
     void *ctx;
-    struct scan_tracker scans[MAX_TRACKED];
-    struct flood_tracker floods[MAX_TRACKED];
-    struct arp_entry arps[MAX_TRACKED];
+    int max_tracked;
+    struct scan_tracker  *scans;
+    struct flood_tracker *floods;
+    struct arp_entry     *arps;
 };
 
 struct detectors *detectors_create(const struct ids_thresholds *th,
@@ -70,8 +72,13 @@ struct detectors *detectors_create(const struct ids_thresholds *th,
 {
     if (th == NULL || sink == NULL)
         return NULL;
+    if (th->slowscan_ports < th->portscan_ports ||
+        th->slowscan_window_sec <= th->portscan_window_sec)
+        return NULL;
     if (th->portscan_ports <= 0 || th->portscan_window_sec <= 0 ||
-        th->synflood_syns <= 0 || th->synflood_window_sec <= 0)
+        th->synflood_syns <= 0 || th->synflood_window_sec <= 0 ||
+        th->slowscan_ports <= 0 || th->slowscan_window_sec <= 0 ||
+        th->max_tracked <= 0)
         return NULL;
 
     struct detectors *d = calloc(1, sizeof *d);
@@ -80,9 +87,18 @@ struct detectors *detectors_create(const struct ids_thresholds *th,
 
     d->th = *th;
     d->scan_window_us = th->portscan_window_sec * US_PER_SEC;
+    d->slow_window_us = th->slowscan_window_sec * US_PER_SEC;
     d->flood_window_us = th->synflood_window_sec * US_PER_SEC;
     d->sink = sink;
     d->ctx = ctx;
+    d->max_tracked = th->max_tracked;
+    d->scans  = calloc((size_t)d->max_tracked, sizeof *d->scans);
+    d->floods = calloc((size_t)d->max_tracked, sizeof *d->floods);
+    d->arps   = calloc((size_t)d->max_tracked, sizeof *d->arps);
+    if (d->scans == NULL || d->floods == NULL || d->arps == NULL) {
+        detectors_destroy(d);
+        return NULL;
+    }
     return d;
 }
 
@@ -90,8 +106,12 @@ void detectors_destroy(struct detectors *d)
 {
     if (d == NULL)
         return;
-    for (int i = 0; i < MAX_TRACKED; i++)
-        free(d->scans[i].probes);
+    if (d->scans != NULL)
+        for (int i = 0; i < d->max_tracked; i++)
+            free(d->scans[i].probes);
+    free(d->scans);
+    free(d->floods);
+    free(d->arps);
     free(d);
 }
 
@@ -99,7 +119,7 @@ static struct scan_tracker *find_scan_tracker(struct detectors *d, uint32_t ip, 
 {
     struct scan_tracker *victim = &d->scans[0];
 
-    for (int i = 0; i < MAX_TRACKED; i++) {
+    for (int i = 0; i < d->max_tracked; i++) {
         struct scan_tracker *t = &d->scans[i];
         if (t->used && t->ip == ip)
             return t;
@@ -112,7 +132,7 @@ static struct scan_tracker *find_scan_tracker(struct detectors *d, uint32_t ip, 
     }
 
     if (victim->probes == NULL) {
-        victim->probes = calloc((size_t)d->th.portscan_ports, sizeof *victim->probes);
+        victim->probes = calloc((size_t)d->th.slowscan_ports, sizeof *victim->probes);
         if (victim->probes == NULL)
             return NULL;
     }
@@ -120,6 +140,7 @@ static struct scan_tracker *find_scan_tracker(struct detectors *d, uint32_t ip, 
     victim->ip = ip;
     victim->last_us = now;
     victim->alerted = false;
+    victim->slow_alerted = false;
     victim->nprobes = 0;
     return victim;
 }
@@ -147,23 +168,34 @@ static bool update_probes(struct scan_tracker *t, uint16_t port, int64_t now, in
     return seen;
 }
 
-static void report_scan(struct detectors *d, struct scan_tracker *t, int64_t now)
+static int recent_probes(const struct scan_tracker *t, int64_t now, int64_t window,
+                         int64_t *first)
 {
-    int64_t first = now;
-    for (int i = 0; i < t->nprobes; i++)
-        if (t->probes[i].t_us < first)
-            first = t->probes[i].t_us;
+    int n = 0;
+    *first = now;
+    for (int i = 0; i < t->nprobes; i++) {
+        if (now - t->probes[i].t_us > window)
+            continue;
+        n++;
+        if (t->probes[i].t_us < *first)
+            *first = t->probes[i].t_us;
+    }
+    return n;
+}
 
+static void report_scan(struct detectors *d, const struct scan_tracker *t, int64_t now,
+                        event_type_t type, int nports, int64_t first)
+{
     char src[EV_IP_LEN];
     char dst[EV_IP_LEN];
     ipv4_to_str(t->ip, src, sizeof src);
     ipv4_to_str(t->last_dst, dst, sizeof dst);
 
     struct event ev;
-    event_init(&ev, EV_PORT_SCAN, EV_SOURCE_IDS, src);
+    event_init(&ev, type, EV_SOURCE_IDS, src);
     ev.timestamp = (time_t)(now / US_PER_SEC);
     snprintf(ev.details, sizeof ev.details, "%d ports in %.1fs to %s",
-             t->nprobes, (double)(now - first) / US_PER_SEC, dst);
+             nports, (double)(now - first) / US_PER_SEC, dst);
 
     d->sink(&ev, d->ctx);
 }
@@ -177,8 +209,11 @@ static void detect_port_scan(struct detectors *d, const struct packet *p, int64_
     if (t == NULL)
         return;
 
-    if (now - t->last_us > d->scan_window_us) {
+    int64_t idle = now - t->last_us;
+    if (idle > d->scan_window_us)
         t->alerted = false;
+    if (idle > d->slow_window_us) {
+        t->slow_alerted = false;
         t->nprobes = 0;
     }
     t->last_us = now;
@@ -187,16 +222,29 @@ static void detect_port_scan(struct detectors *d, const struct packet *p, int64_
     if (t->alerted)
         return;
 
-    bool seen = update_probes(t, p->dst_port, now, d->scan_window_us);
+    bool seen = update_probes(t, p->dst_port, now, d->slow_window_us);
     if (!seen) {
+        if (t->nprobes == d->th.slowscan_ports)
+            t->nprobes = 0;
         t->probes[t->nprobes].port = p->dst_port;
         t->probes[t->nprobes].t_us = now;
         t->nprobes++;
     }
 
-    if (t->nprobes >= d->th.portscan_ports) {
-        report_scan(d, t, now);
+    int64_t first;
+    int fast = recent_probes(t, now, d->scan_window_us, &first);
+    if (fast >= d->th.portscan_ports) {
+        report_scan(d, t, now, EV_PORT_SCAN, fast, first);
         t->alerted = true;
+        t->slow_alerted = true;
+        t->nprobes = 0;
+        return;
+    }
+
+    if (!t->slow_alerted && t->nprobes >= d->th.slowscan_ports) {
+        recent_probes(t, now, d->slow_window_us, &first);
+        report_scan(d, t, now, EV_SLOW_SCAN, t->nprobes, first);
+        t->slow_alerted = true;
         t->nprobes = 0;
     }
 }
@@ -206,7 +254,7 @@ static struct flood_tracker *find_flood_tracker(struct detectors *d, uint32_t ip
 {
     struct flood_tracker *victim = &d->floods[0];
 
-    for (int i = 0; i < MAX_TRACKED; i++) {
+    for (int i = 0; i < d->max_tracked; i++) {
         struct flood_tracker *t = &d->floods[i];
         if (t->used && t->ip == ip && t->port == port)
             return t;
@@ -298,7 +346,7 @@ static struct arp_entry *find_arp_entry(struct detectors *d, uint32_t ip, bool *
 {
     struct arp_entry *victim = &d->arps[0];
 
-    for (int i = 0; i < MAX_TRACKED; i++) {
+    for (int i = 0; i < d->max_tracked; i++) {
         struct arp_entry *e = &d->arps[i];
         if (e->used && e->ip == ip) {
             *is_new = false;
@@ -322,7 +370,7 @@ static struct arp_entry *find_arp_entry(struct detectors *d, uint32_t ip, bool *
 static bool find_ip_by_mac(const struct detectors *d, const uint8_t mac[MAC_LEN],
                            uint32_t except_ip, uint32_t *out)
 {
-    for (int i = 0; i < MAX_TRACKED; i++) {
+    for (int i = 0; i < d->max_tracked; i++) {
         const struct arp_entry *e = &d->arps[i];
         if (e->used && e->ip != except_ip && memcmp(e->mac, mac, MAC_LEN) == 0) {
             *out = e->ip;

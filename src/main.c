@@ -87,6 +87,9 @@ static void *ids_thread(void *arg)
         .portscan_window_sec = cfg->ids_portscan_window_sec,
         .synflood_syns       = cfg->ids_synflood_syns,
         .synflood_window_sec = cfg->ids_synflood_window_sec,
+        .slowscan_ports      = cfg->ids_slowscan_ports,
+        .slowscan_window_sec = cfg->ids_slowscan_window_sec,
+        .max_tracked         = cfg->ids_max_tracked,
     };
     struct capture_stats st;
     int rc;

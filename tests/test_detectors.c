@@ -21,6 +21,9 @@ static const struct ids_thresholds DEFAULTS = {
     .portscan_window_sec = 3,
     .synflood_syns = 100,
     .synflood_window_sec = 1,
+    .slowscan_ports = 20,
+    .slowscan_window_sec = 300,
+    .max_tracked = 256,
 };
 
 static struct detectors *d;
@@ -101,6 +104,18 @@ static void test_create_rejects_bad_input(void)
     th = DEFAULTS;
     th.synflood_window_sec = -1;
     TEST_ASSERT_NULL(detectors_create(&th, collect, NULL));
+    
+    th = DEFAULTS;
+    th.slowscan_ports = 10;
+    TEST_ASSERT_NULL(detectors_create(&th, collect, NULL));
+
+    th = DEFAULTS;
+    th.max_tracked = 0;
+    TEST_ASSERT_NULL(detectors_create(&th, collect, NULL));
+
+    th = DEFAULTS;
+    th.slowscan_window_sec = 0;
+    TEST_ASSERT_NULL(detectors_create(&th, collect, NULL));
 
     TEST_ASSERT_NULL(detectors_create(NULL, collect, NULL));
     TEST_ASSERT_NULL(detectors_create(&DEFAULTS, NULL, NULL));
@@ -124,10 +139,56 @@ static void test_below_threshold(void)
     TEST_ASSERT_EQUAL_INT(0, nevents);
 }
 
-static void test_slow_scan_is_not_detected(void)
+static void test_slower_scan_is_slow_scan(void)
 {
     scan(T0, ATTACKER, 40, 200 * MS);
+    TEST_ASSERT_EQUAL_INT(0, count_type(EV_PORT_SCAN));
+    TEST_ASSERT_EQUAL_INT(1, count_type(EV_SLOW_SCAN));
+}
+
+static void test_slow_scan_detected(void)
+{
+    scan(T0, ATTACKER, 20, 10 * SEC);
+
+    TEST_ASSERT_EQUAL_INT(1, nevents);
+    TEST_ASSERT_EQUAL(EV_SLOW_SCAN, events[0].type);
+    TEST_ASSERT_EQUAL_STRING("10.0.0.66", events[0].src_ip);
+    TEST_ASSERT_EQUAL_STRING("20 ports in 190.0s to 10.0.0.2", events[0].details);
+}
+
+static void test_too_slow_for_slow_scan(void)
+{
+    scan(T0, ATTACKER, 20, 20 * SEC);
     TEST_ASSERT_EQUAL_INT(0, nevents);
+}
+
+static void test_slow_scan_reported_once(void)
+{
+    scan(T0, ATTACKER, 100, 10 * SEC);
+    TEST_ASSERT_EQUAL_INT(1, nevents);
+}
+
+static void test_slow_threshold_above_fast(void)
+{
+    struct ids_thresholds th = DEFAULTS;
+    th.slowscan_ports = 30;
+    detectors_destroy(d);
+    d = detectors_create(&th, collect, NULL);
+    TEST_ASSERT_NOT_NULL(d);
+
+    scan(T0, ATTACKER, 29, 5 * SEC);
+    TEST_ASSERT_EQUAL_INT(0, nevents);
+
+    tcp(T0 + 29 * 5 * SEC, ATTACKER, VICTIM, 30, TCP_SYN);
+    TEST_ASSERT_EQUAL_INT(1, count_type(EV_SLOW_SCAN));
+}
+
+static void test_fast_scan_after_slow_scan(void)
+{
+    scan(T0, ATTACKER, 20, 10 * SEC);
+    scan(T0 + 200 * SEC, ATTACKER, 20, MS);
+    TEST_ASSERT_EQUAL_INT(1, count_type(EV_SLOW_SCAN));
+    TEST_ASSERT_EQUAL_INT(1, count_type(EV_PORT_SCAN));
 }
 
 static void test_same_port_many_times(void)
@@ -333,7 +394,12 @@ int main(void)
     RUN_TEST(test_create_rejects_bad_input);
     RUN_TEST(test_port_scan_detected);
     RUN_TEST(test_below_threshold);
-    RUN_TEST(test_slow_scan_is_not_detected);
+    RUN_TEST(test_slower_scan_is_slow_scan);
+    RUN_TEST(test_slow_scan_detected);
+    RUN_TEST(test_too_slow_for_slow_scan);
+    RUN_TEST(test_slow_scan_reported_once);
+    RUN_TEST(test_fast_scan_after_slow_scan);
+    RUN_TEST(test_slow_threshold_above_fast);   
     RUN_TEST(test_same_port_many_times);
     RUN_TEST(test_ack_and_rst_are_not_probes);
     RUN_TEST(test_stealth_scans);

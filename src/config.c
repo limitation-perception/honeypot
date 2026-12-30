@@ -30,6 +30,9 @@ static const struct option_def options[] = {
     STR_OPT("ids.pcap_file",           ids_pcap_file),
     INT_OPT("ids.portscan_ports",      ids_portscan_ports,      1, 65535),
     INT_OPT("ids.portscan_window_sec", ids_portscan_window_sec, 1, 3600),
+    INT_OPT("ids.slowscan_ports",      ids_slowscan_ports,      1, 65535),
+    INT_OPT("ids.slowscan_window_sec", ids_slowscan_window_sec, 1, 24 * 3600),
+    INT_OPT("ids.max_tracked",         ids_max_tracked,         16, 65536),
     INT_OPT("ids.synflood_syns",       ids_synflood_syns,       1, INT_MAX),
     INT_OPT("ids.synflood_window_sec", ids_synflood_window_sec, 1, 3600),
     INT_OPT("core.queue_capacity",     core_queue_capacity,     1, 1000000),
@@ -49,6 +52,9 @@ void config_set_defaults(struct config *cfg)
     cfg->ids_portscan_window_sec = 3;
     cfg->ids_synflood_syns = 100;
     cfg->ids_synflood_window_sec = 1;
+    cfg->ids_slowscan_ports = 20;
+    cfg->ids_slowscan_window_sec = 300;
+    cfg->ids_max_tracked = 4096;
     cfg->core_queue_capacity = 1024;
     cfg->core_incident_timeout_sec = 3600;
     snprintf(cfg->storage_db_path, sizeof cfg->storage_db_path, "%s", "honeytrap.db");

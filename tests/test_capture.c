@@ -27,6 +27,9 @@ static const struct ids_thresholds DEFAULTS = {
     .portscan_window_sec = 3,
     .synflood_syns = 100,
     .synflood_window_sec = 1,
+    .slowscan_ports = 20,
+    .slowscan_window_sec = 300,
+    .max_tracked = 256,
 };
 
 static int count_type(event_type_t type)
@@ -72,10 +75,23 @@ static void test_port_scan_found_in_real_capture(void)
     TEST_ASSERT_TRUE(events[0].timestamp > 1700000000);
 }
 
+static void test_slow_scan_found_in_real_capture(void)
+{
+    struct capture_stats st;
+    TEST_ASSERT_EQUAL_INT(0, capture_read_file("samples/slowscan.pcap", &DEFAULTS,
+                                               collect, NULL, &st));
+
+    TEST_ASSERT_EQUAL_INT(1, nevents);
+    TEST_ASSERT_EQUAL(EV_SLOW_SCAN, events[0].type);
+    TEST_ASSERT_EQUAL_STRING("127.0.0.1", events[0].src_ip);
+    TEST_ASSERT_NOT_NULL(strstr(events[0].details, "20 ports in"));
+}
+
 static void test_thresholds_are_used(void)
 {
     struct ids_thresholds th = DEFAULTS;
     th.portscan_ports = 300;
+    th.slowscan_ports = 300;
 
     struct capture_stats st;
     TEST_ASSERT_EQUAL_INT(0, capture_read_file("samples/portscan.pcap", &th,
@@ -193,6 +209,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_counts_all_packets);
     RUN_TEST(test_port_scan_found_in_real_capture);
+    RUN_TEST(test_slow_scan_found_in_real_capture);
     RUN_TEST(test_thresholds_are_used);
     RUN_TEST(test_missing_file);
     RUN_TEST(test_bad_thresholds);
