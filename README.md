@@ -205,6 +205,7 @@ sed 's|^ids.pcap_file .*|ids.pcap_file = samples/portscan.pcap|' config/honeytra
 | Файл | Як записано | Очікуваний результат |
 |---|---|---|
 | `portscan.pcap` | `nmap -sS -p 1-200 127.0.0.1` | один `PORT_SCAN` |
+| `slowscan.pcap` | `nmap -sS -Pn --scan-delay 10s -p 1-25 127.0.0.1` (~4 хв) | один `SLOW_SCAN`, без `PORT_SCAN` |
 | `normal.pcap` | 50 HTTP-запитів (з них 30 одночасних) і 3 запити на закриті порти | жодної події |
 | `synflood.pcap` | `hping3 -S -p 8000 -i u1000 -c 600 127.0.0.1` | один `SYN_FLOOD` на порт 8000 |
 | `arpspoof.pcap` | `sudo sh samples/record_arpspoof.sh`: `arpspoof` у віртуальній мережі з network namespaces | один `ARP_SPOOF` від 10.0.0.66 |
