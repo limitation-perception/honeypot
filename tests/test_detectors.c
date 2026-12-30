@@ -168,6 +168,21 @@ static void test_slow_scan_reported_once(void)
     TEST_ASSERT_EQUAL_INT(1, nevents);
 }
 
+static void test_slow_threshold_above_fast(void)
+{
+    struct ids_thresholds th = DEFAULTS;
+    th.slowscan_ports = 30;
+    detectors_destroy(d);
+    d = detectors_create(&th, collect, NULL);
+    TEST_ASSERT_NOT_NULL(d);
+
+    scan(T0, ATTACKER, 29, 5 * SEC);
+    TEST_ASSERT_EQUAL_INT(0, nevents);
+
+    tcp(T0 + 29 * 5 * SEC, ATTACKER, VICTIM, 30, TCP_SYN);
+    TEST_ASSERT_EQUAL_INT(1, count_type(EV_SLOW_SCAN));
+}
+
 static void test_fast_scan_after_slow_scan(void)
 {
     scan(T0, ATTACKER, 20, 10 * SEC);
@@ -383,7 +398,8 @@ int main(void)
     RUN_TEST(test_slow_scan_detected);
     RUN_TEST(test_too_slow_for_slow_scan);
     RUN_TEST(test_slow_scan_reported_once);
-    RUN_TEST(test_fast_scan_after_slow_scan);    
+    RUN_TEST(test_fast_scan_after_slow_scan);
+    RUN_TEST(test_slow_threshold_above_fast);   
     RUN_TEST(test_same_port_many_times);
     RUN_TEST(test_ack_and_rst_are_not_probes);
     RUN_TEST(test_stealth_scans);

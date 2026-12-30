@@ -132,7 +132,7 @@ static struct scan_tracker *find_scan_tracker(struct detectors *d, uint32_t ip, 
     }
 
     if (victim->probes == NULL) {
-        victim->probes = calloc((size_t)d->th.portscan_ports, sizeof *victim->probes);
+        victim->probes = calloc((size_t)d->th.slowscan_ports, sizeof *victim->probes);
         if (victim->probes == NULL)
             return NULL;
     }
